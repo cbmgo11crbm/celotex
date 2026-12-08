@@ -576,19 +576,19 @@ export default function MilitaryFormPage() {
     if (!militaryId) return;
 
     const confirmed = window.confirm(
-      'Deseja realmente excluir este militar? Esta ação não poderá ser desfeita.',
+      'Deseja realmente remover este militar? Ele deixará de aparecer na lista de militares da unidade.',
     );
     if (!confirmed) return;
 
     try {
-      await deleteMutation.mutateAsync(militaryId);
-      toast.success('Militar excluído com sucesso.');
+      await updateMutation.mutateAsync({ id: militaryId, values: { is_inactive: true } });
+      toast.success('Militar inativado com sucesso.');
       navigate('/app/militares');
     } catch (error) {
       if (error?.code === '42501') {
-        toast.error('Você não possui permissão para excluir este militar.');
+        toast.error('Você não possui permissão para inativar este militar.');
       } else {
-        toast.error(error?.message || 'Erro ao excluir o militar.');
+        toast.error(error?.message || 'Erro ao inativar o militar.');
       }
     }
   }
