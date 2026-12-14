@@ -310,6 +310,7 @@ export default function MilitaryListPage() {
           item.last_taf_mention,
           sectionsByMilitary[item.id]?.map((s) => s.acronym).join(' '),
           sectionsByMilitary[item.id]?.map((s) => s.name).join(' '),
+          item.course_names?.join(' '),
         ]
           .filter(Boolean)
           .join(' ')
