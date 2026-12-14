@@ -1,8 +1,23 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { supabase } from '../lib/supabaseClient.js';
 
 const AuthContext = createContext(null);
+
+const INACTIVITY_LIMIT_MS = 2 * 60 * 60 * 1000; // 2 horas
+const ACTIVITY_STORAGE_KEY = 'celotex:last-activity-at';
+const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'];
+
+function readLastActivity() {
+  const raw = window.localStorage.getItem(ACTIVITY_STORAGE_KEY);
+  const ts = raw ? Number(raw) : 0;
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function touchLastActivity() {
+  window.localStorage.setItem(ACTIVITY_STORAGE_KEY, String(Date.now()));
+}
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
@@ -23,7 +38,14 @@ export function AuthProvider({ children }) {
         const { data, error: sessionError } = await supabase.auth.getSession();
         if (sessionError) throw sessionError;
 
-        const currentSession = data.session ?? null;
+        let currentSession = data.session ?? null;
+
+        if (currentSession && Date.now() - readLastActivity() > INACTIVITY_LIMIT_MS) {
+          await supabase.auth.signOut();
+          currentSession = null;
+          toast.info('Sessão expirada por inatividade. Faça login novamente.');
+        }
+
         setSession(currentSession);
 
         if (!currentSession) {
@@ -72,9 +94,37 @@ export function AuthProvider({ children }) {
       load();
     });
 
+    let lastTouch = 0;
+    const handleActivity = () => {
+      if (!hasInitialized.current) return;
+      const now = Date.now();
+      if (now - lastTouch < 30 * 1000) return;
+      lastTouch = now;
+      touchLastActivity();
+    };
+
+    ACTIVITY_EVENTS.forEach((eventName) =>
+      window.addEventListener(eventName, handleActivity, { passive: true }),
+    );
+
+    const inactivityTimer = window.setInterval(() => {
+      supabase.auth.getSession().then(({ data }) => {
+        if (!data.session) return;
+        if (Date.now() - readLastActivity() > INACTIVITY_LIMIT_MS) {
+          supabase.auth.signOut().then(() => {
+            toast.info('Sessão expirada por inatividade. Faça login novamente.');
+          });
+        }
+      });
+    }, 60 * 1000);
+
     return () => {
       isMounted = false;
       subscription.unsubscribe();
+      ACTIVITY_EVENTS.forEach((eventName) =>
+        window.removeEventListener(eventName, handleActivity),
+      );
+      window.clearInterval(inactivityTimer);
     };
   }, []);
 
@@ -84,6 +134,7 @@ export function AuthProvider({ children }) {
     try {
       const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password });
       if (signInError) throw signInError;
+      touchLastActivity();
       setSession(data.session ?? null);
       return { success: true };
     } catch (e) {
